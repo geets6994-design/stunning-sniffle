@@ -1,0 +1,36 @@
+name: Recuperer les images
+
+on:
+  push:
+    paths:
+      - .github/workflows/assets.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Telecharger
+        run: |
+          mkdir -p assets
+          while read n u; do curl -sf -L -o "assets/$n.png" "$u"; done <<'LIST'
+          actualites https://www.figma.com/api/mcp/asset/2841ac3c-22e3-4f4a-8eca-f88ff8bd2fa6.png
+          videos https://www.figma.com/api/mcp/asset/494df14e-82a1-4c74-bb2f-c51f736b8f63.png
+          boutique https://www.figma.com/api/mcp/asset/e8a93d9c-5669-4b9c-8afb-2131b0836598.png
+          astuces https://www.figma.com/api/mcp/asset/f43eff8e-31de-4706-b726-a276cb7845fe.png
+          evenements https://www.figma.com/api/mcp/asset/87e54a84-98e4-43a3-805a-19cfc2c0519f.png
+          profil https://www.figma.com/api/mcp/asset/42050633-4069-408b-a1e1-a41f706a203b.png
+          fond https://www.figma.com/api/mcp/asset/6b3d4f90-39b5-481c-baa6-466b5bc02117.png
+          mascotte https://www.figma.com/api/mcp/asset/fa7de3df-2498-47b0-9013-762142c1bab0.png
+          LIST
+          ls -la assets
+      - name: Enregistrer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets
+          git commit -m "Images NewsFnt generees (Figma)" && git push

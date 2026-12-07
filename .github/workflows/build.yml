@@ -2,6 +2,9 @@ name: NewsFnt
 
 on:
   push:
+    paths-ignore:
+      - .github/workflows/assets.yml
+      - assets/**
   workflow_dispatch:
 
 permissions:
