@@ -1,0 +1,72 @@
+name: NewsFnt
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cle de signature
+        env:
+          NF_KEYSTORE: ${{ secrets.NF_KEYSTORE }}
+        run: |
+          if [ -n "$NF_KEYSTORE" ]; then
+            echo "$NF_KEYSTORE" | base64 -d > android/app/nf.keystore
+          else
+            echo "::warning::Secret NF_KEYSTORE absent : cle temporaire, il faudra desinstaller avant chaque mise a jour."
+            keytool -genkeypair -keystore android/app/nf.keystore -storetype PKCS12 -storepass newsfnt-signing -keypass newsfnt-signing -alias newsfnt -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=NewsFnt"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Compiler l'APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Publier l'APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk NewsFnt.apk
+          gh release create "v${{ github.run_number }}" NewsFnt.apk --repo "${{ github.repository }}" --title "NewsFnt v${{ github.run_number }}" --notes "Telecharge NewsFnt.apk et installe-le sur ton telephone Android."
+
+  site:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparer le site
+        run: |
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          NAME="${GITHUB_REPOSITORY#*/}"
+          SITE="https://$(echo "$OWNER" | tr 'A-Z' 'a-z').github.io/$NAME/"
+          sed -i "s#__REPO__#$GITHUB_REPOSITORY#g; s#__SITE__#$SITE#g" site/index.html site/robots.txt site/sitemap.xml
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

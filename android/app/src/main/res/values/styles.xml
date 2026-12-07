@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="night">#14072E</color>
+    <color name="ic_bg">#2A1170</color>
+    <style name="NewsFnt" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:statusBarColor">@color/night</item>
+        <item name="android:navigationBarColor">@color/night</item>
+        <item name="android:colorAccent">#FFE141</item>
+        <item name="android:colorPrimary">#2A1170</item>
+        <item name="android:colorControlActivated">#FFE141</item>
+    </style>
+</resources>

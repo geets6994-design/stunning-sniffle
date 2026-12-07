@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+def repo = System.getenv('GITHUB_REPOSITORY') ?: ''
+
+android {
+    namespace 'com.clgygames.newsfnt'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.clgygames.newsfnt'
+        minSdk 26
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.${runNumber}"
+        buildConfigField 'String', 'REPO', "\"${repo}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        nf {
+            storeFile file('nf.keystore')
+            storePassword 'newsfnt-signing'
+            keyAlias 'newsfnt'
+            keyPassword 'newsfnt-signing'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.nf
+        }
+        debug {
+            signingConfig signingConfigs.nf
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
