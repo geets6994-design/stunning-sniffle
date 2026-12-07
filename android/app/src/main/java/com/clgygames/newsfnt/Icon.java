@@ -9,7 +9,7 @@ import android.view.View;
 
 /** Icônes dessinées (trait unique, 2 dp), pas d'emoji. */
 final class Icon extends View {
-    static final int NEWS = 0, SHOP = 1, PLAY = 2, TIP = 3, USER = 4, REFRESH = 5, STAR = 6, BACK = 7, FLAME = 8, CLOCK = 9;
+    static final int NEWS = 0, SHOP = 1, PLAY = 2, TIP = 3, USER = 4, REFRESH = 5, STAR = 6, BACK = 7, FLAME = 8, CLOCK = 9, HOME = 10, SEARCH = 11, CHEVRON = 12;
 
     private int type;
     private int color = Theme.TEXT;
@@ -120,6 +120,28 @@ final class Icon extends View {
                 c.drawCircle(ox + s * .5f, oy + s * .5f, s * .44f, p);
                 c.drawLine(ox + s * .5f, oy + s * .5f, ox + s * .5f, oy + s * .24f, p);
                 c.drawLine(ox + s * .5f, oy + s * .5f, ox + s * .7f, oy + s * .6f, p);
+                break;
+            case HOME:
+                path.moveTo(ox + s * .08f, oy + s * .46f);
+                path.lineTo(ox + s * .5f, oy + s * .08f);
+                path.lineTo(ox + s * .92f, oy + s * .46f);
+                path.lineTo(ox + s * .92f, oy + s * .94f);
+                path.lineTo(ox + s * .62f, oy + s * .94f);
+                path.lineTo(ox + s * .62f, oy + s * .64f);
+                path.lineTo(ox + s * .38f, oy + s * .64f);
+                path.lineTo(ox + s * .38f, oy + s * .94f);
+                path.lineTo(ox + s * .08f, oy + s * .94f);
+                path.close();
+                if (filled) p.setStyle(Paint.Style.FILL_AND_STROKE);
+                c.drawPath(path, p);
+                break;
+            case SEARCH:
+                c.drawCircle(ox + s * .42f, oy + s * .42f, s * .3f, p);
+                c.drawLine(ox + s * .64f, oy + s * .64f, ox + s * .92f, oy + s * .92f, p);
+                break;
+            case CHEVRON:
+                c.drawLine(ox + s * .38f, oy + s * .2f, ox + s * .68f, oy + s * .5f, p);
+                c.drawLine(ox + s * .68f, oy + s * .5f, ox + s * .38f, oy + s * .8f, p);
                 break;
             default:
                 break;

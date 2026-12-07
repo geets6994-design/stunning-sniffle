@@ -2,6 +2,7 @@ package com.clgygames.newsfnt;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -130,8 +131,8 @@ final class Rows extends BaseAdapter {
     private View section(Row r, View v) {
         TextView t = v instanceof TextView ? (TextView) v : null;
         if (t == null) {
-            t = Theme.headline(c, "", 24, Theme.YELLOW);
-            t.setPadding(dp(16), dp(28), dp(16), dp(10));
+            t = Theme.headline(c, "", 22, Theme.TEXT);
+            t.setPadding(dp(16), dp(22), dp(16), dp(8));
         }
         t.setText(r.text.toUpperCase(Locale.FRANCE));
         return t;
@@ -142,6 +143,7 @@ final class Rows extends BaseAdapter {
     private static final class FeedVH {
         TextView time, title, meta, src;
         Icon star;
+        View row;
     }
 
     private View feed(final Row r, View v) {
@@ -150,11 +152,11 @@ final class Rows extends BaseAdapter {
             h = new FeedVH();
             LinearLayout row = new LinearLayout(c);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(dp(16), dp(14), dp(4), dp(14));
-            row.setMinimumHeight(dp(72));
-            row.setBackground(Theme.box(0x00000000, 0));
+            row.setPadding(dp(14), dp(12), dp(2), dp(12));
+            row.setMinimumHeight(dp(68));
+            row.setBackground(Theme.box(0x40200A5C, dp(14)));
 
-            h.time = Theme.headline(c, "", 18, Theme.TEXT_2);
+            h.time = Theme.headline(c, "", 17, Theme.YELLOW);
             h.time.setFontFeatureSettings("tnum");
             row.addView(h.time, new LinearLayout.LayoutParams(dp(58), ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -175,15 +177,20 @@ final class Rows extends BaseAdapter {
             h.star.setContentDescription("Ajouter aux favoris");
             row.addView(h.star, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-            v = row;
+            LinearLayout wrap = new LinearLayout(c);
+            wrap.setPadding(dp(12), dp(4), dp(12), dp(4));
+            wrap.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            v = wrap;
             v.setTag(h);
+            h.row = row;
         } else {
             h = (FeedVH) v.getTag();
         }
         final Data.Item it = r.a;
         h.time.setText(it.time > 0 && System.currentTimeMillis() - it.time < 86400000L ? HM.format(it.time) : day(it.time));
         h.title.setText(it.title);
-        String src = it.kind == Data.EPIC ? "OFFICIEL" : it.kind == Data.VIDEO ? "VIDÉO" : "ARTICLE";
+        String src = it.kind == Data.EPIC ? "OFFICIEL" : it.kind == Data.VIDEO ? "VIDÉO" : "";
+        h.src.setVisibility(src.isEmpty() ? View.GONE : View.VISIBLE);
         h.src.setText(src);
         h.src.setBackground(Theme.box(it.kind == Data.EPIC ? Theme.SKY : it.kind == Data.VIDEO ? Theme.LIVE_RED : Theme.PANEL_HI, dp(4)));
         h.src.setTextColor(it.kind == Data.EPIC ? Theme.ON_YELLOW : Theme.TEXT);
@@ -197,7 +204,7 @@ final class Rows extends BaseAdapter {
                 host.favorite(it, star);
             }
         });
-        v.setOnClickListener(new View.OnClickListener() {
+        h.row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 host.open(it);
@@ -285,7 +292,9 @@ final class Rows extends BaseAdapter {
             return;
         }
         h.frame.setVisibility(View.VISIBLE);
-        h.frame.setBackground(Theme.vertical(it.color, darker(it.color), dp(12)));
+        GradientDrawable g = Theme.vertical(it.color, darker(it.color), dp(16));
+        g.setStroke(dp(2), 0x55FFFFFF);
+        h.frame.setBackground(g);
         h.name.setText(it.title.toUpperCase(Locale.FRANCE));
         h.kind.setText(it.rarity.isEmpty() ? it.body : it.rarity + (it.body.isEmpty() ? "" : ", " + it.body));
         if (it.kind == Data.SHOP) {

@@ -31,7 +31,7 @@ final class Data {
 
     static final class Item {
         int kind;
-        String id = "", title = "", body = "", image = "", url = "", source = "", section = "", rarity = "";
+        String id = "", title = "", body = "", image = "", url = "", source = "", section = "", rarity = "", tab = "";
         long time;
         int color = Theme.PANEL_HI;
         int price, regularPrice;
@@ -97,6 +97,7 @@ final class Data {
             it.kind = EPIC;
             it.id = o.optString("id");
             it.title = o.optString("title");
+            it.tab = o.optString("tabTitle");
             it.body = o.optString("body");
             it.image = o.optString("image", o.optString("tileImage"));
             it.source = "Officiel";
@@ -297,6 +298,22 @@ final class Data {
         return s;
     }
 
+    /** Recherche de skins dans tous les cosmétiques du jeu. */
+    static List<Item> searchCosmetics(String q) throws Exception {
+        String url = API + "/v2/cosmetics/br/search/all?language=fr&searchLanguage=fr&matchMethod=contains&name="
+                + URLEncoder.encode(q, "UTF-8");
+        List<Item> out = new ArrayList<>();
+        JSONObject root;
+        try {
+            root = new JSONObject(Net.get(url));
+        } catch (Net.HttpError e) {
+            return out; // 404 = aucun résultat
+        }
+        JSONArray arr = root.optJSONArray("data");
+        if (arr == null) return out;
+        return parseCosmetics(arr, 0, 80);
+    }
+
     static List<Item> newCosmetics(Context ctx) throws Exception {
         JSONObject root = new JSONObject(Net.cached(ctx, "new", API + "/v2/cosmetics/new?language=fr"));
         List<Item> out = new ArrayList<>();
@@ -305,8 +322,12 @@ final class Data {
         JSONObject items = d.optJSONObject("items");
         JSONArray br = items != null ? items.optJSONArray("br") : null;
         if (br == null) return out;
-        long t = parseIso(d.optString("date"));
-        for (int i = 0; i < br.length() && out.size() < 60; i++) {
+        return parseCosmetics(br, parseIso(d.optString("date")), 60);
+    }
+
+    private static List<Item> parseCosmetics(JSONArray br, long t, int max) throws Exception {
+        List<Item> out = new ArrayList<>();
+        for (int i = 0; i < br.length() && out.size() < max; i++) {
             JSONObject o = br.getJSONObject(i);
             JSONObject imgs = o.optJSONObject("images");
             String img = imgs == null ? "" : imgs.optString("icon", imgs.optString("smallIcon"));

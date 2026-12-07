@@ -14,19 +14,20 @@ import java.util.Locale;
 /** Habillage « chaîne info » aux couleurs du jeu. */
 final class Theme {
     // Plateau de nuit
-    static final int NIGHT = 0xFF14072E;
-    static final int NIGHT_2 = 0xFF1E0B48;
-    static final int PANEL = 0xFF2A1170;
-    static final int PANEL_HI = 0xFF3A1D92;
+    static final int NIGHT = 0xFF14063A;
+    static final int NIGHT_2 = 0xFF1A0848;
+    static final int PANEL = 0xFF2A0E70;
+    static final int PANEL_HI = 0xFF4313A8;
     static final int LINE = 0x33FFFFFF;
     // Antenne
-    static final int YELLOW = 0xFFFFE141;
-    static final int ON_YELLOW = 0xFF1A0838;
+    static final int YELLOW = 0xFFFFD21E;
+    static final int ON_YELLOW = 0xFF1C0A45;
     static final int SKY = 0xFF39C6FF;
     static final int TEXT = 0xFFFFFFFF;
-    static final int TEXT_2 = 0xFFCFC3F2;
-    static final int LIVE_RED = 0xFFFF3B5C;
+    static final int TEXT_2 = 0xFFC9BBEF;
+    static final int LIVE_RED = 0xFFE0213F;
     static final int OK_GREEN = 0xFF55E39B;
+    static final int GLOW = 0xFFA15CFF;
     // Rareté
     static final int R_COMMON = 0xFFB8B8C8;
     static final int R_UNCOMMON = 0xFF69BB1E;
@@ -80,7 +81,7 @@ final class Theme {
         t.setTypeface(display(c));
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.getPaint().setTextSkewX(-0.18f);
+        t.getPaint().setTextSkewX(-0.14f);
         t.setIncludeFontPadding(false);
         t.setLineSpacing(0, 0.95f);
         return t;

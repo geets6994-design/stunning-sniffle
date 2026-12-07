@@ -14,13 +14,18 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -32,8 +37,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity implements Rows.Host {
 
@@ -42,23 +49,27 @@ public class MainActivity extends Activity implements Rows.Host {
 
     // Coque
     private FrameLayout root, content, overlay;
-    private Ticker ticker;
     private TextView levelChip;
-    private final LinearLayout[] tabViews = new LinearLayout[5];
-    private final Icon[] tabIcons = new Icon[5];
-    private final TextView[] tabLabels = new TextView[5];
+    private final Icon[] tabIcons = new Icon[3];
+    private final TextView[] tabLabels = new TextView[3];
+    private final View[] tabBars = new View[3];
     private int tab;
     private boolean reduceMotion;
 
     // Données
-    private List<Data.Item> epic = new ArrayList<>(), articles = new ArrayList<>(), videos = new ArrayList<>(),
-            guides = new ArrayList<>(), cosmetics = new ArrayList<>();
+    private List<Data.Item> epic = new ArrayList<>(), articles = new ArrayList<>(), cosmetics = new ArrayList<>();
     private Data.Shop shop = new Data.Shop();
-    private Data.Status status = new Data.Status();
     private boolean loading, loadedOnce, failed;
     private long lastLoad;
     private boolean shopShowsNew;
     private boolean detailOpen;
+
+    // Recherche de skins
+    private String query = "";
+    private List<Data.Item> searchResults = new ArrayList<>();
+    private boolean searching, focusSearch;
+    private int searchToken;
+    private Rows shopRows;
 
     // Compte à rebours (mis à jour chaque seconde)
     private final List<TextView> countdowns = new ArrayList<>();
@@ -107,6 +118,10 @@ public class MainActivity extends Activity implements Rows.Host {
     public void onBackPressed() {
         if (detailOpen) {
             closeOverlay();
+        } else if (content != null && tab == 1 && !query.isEmpty()) {
+            query = "";
+            searchResults.clear();
+            showTab(1);
         } else if (content != null && tab != 0) {
             showTab(0);
         } else {
@@ -122,6 +137,13 @@ public class MainActivity extends Activity implements Rows.Host {
         new Thread(r).start();
     }
 
+    private ImageView backdrop() {
+        ImageView bgImg = new ImageView(this);
+        bgImg.setImageResource(R.drawable.bg);
+        bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        return bgImg;
+    }
+
     // ================================================================= connexion
 
     private void showLogin() {
@@ -129,18 +151,21 @@ public class MainActivity extends Activity implements Rows.Host {
         content = null;
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
-        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Theme.PANEL, Theme.NIGHT, Theme.NIGHT}));
+        sv.setBackgroundColor(0x6614063A);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_VERTICAL);
         col.setPadding(dp(24), dp(48), dp(24), dp(32));
         sv.addView(col);
 
+        ImageView logoBig = new ImageView(this);
+        logoBig.setImageResource(R.drawable.logo_tv);
+        logoBig.setAdjustViewBounds(true);
+        col.addView(logoBig, new LinearLayout.LayoutParams(dp(160), dp(120)));
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.HORIZONTAL);
-        brand.addView(Theme.headline(this, "News", 64, Theme.YELLOW));
-        brand.addView(Theme.headline(this, "Fnt", 64, Theme.TEXT));
+        brand.addView(Theme.headline(this, "News", 60, Theme.TEXT));
+        brand.addView(Theme.headline(this, "Fnt", 60, Theme.YELLOW));
         col.addView(brand);
         TextView tag = Theme.tag(this, "EN DIRECT", Theme.LIVE_RED, Theme.TEXT);
         tag.setTypeface(Theme.display(this));
@@ -237,6 +262,7 @@ public class MainActivity extends Activity implements Rows.Host {
                 return true;
             }
         });
+        root.addView(backdrop(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(sv);
     }
 
@@ -271,75 +297,86 @@ public class MainActivity extends Activity implements Rows.Host {
 
     private void showApp() {
         root.removeAllViews();
+        root.addView(backdrop(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
 
-        // Barre du haut
+        // Barre du haut : logo, niveau, profil
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(16), dp(6), dp(4), dp(6));
-        top.setBackgroundColor(Theme.NIGHT);
-        top.addView(Theme.headline(this, "News", 30, Theme.YELLOW));
-        top.addView(Theme.headline(this, "Fnt", 30, Theme.TEXT));
-        View space = new View(this);
-        top.addView(space, new LinearLayout.LayoutParams(0, 1, 1f));
+        top.setPadding(dp(14), dp(10), dp(10), dp(6));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo_tv);
+        logo.setAdjustViewBounds(true);
+        logo.setContentDescription("NewsFnt");
+        top.addView(logo, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        TextView w1 = Theme.headline(this, "News", 28, Theme.TEXT);
+        w1.setPadding(dp(6), 0, 0, 0);
+        top.addView(w1);
+        top.addView(Theme.headline(this, "Fnt", 28, Theme.YELLOW));
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         levelChip = Theme.headline(this, "", 15, Theme.ON_YELLOW);
-        levelChip.setPadding(dp(10), dp(5), dp(10), dp(5));
-        levelChip.setBackground(Theme.box(Theme.YELLOW, dp(6)));
+        levelChip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        levelChip.setBackground(Theme.box(Theme.YELLOW, dp(10)));
         levelChip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showTab(4);
+                showTab(2);
             }
         });
         top.addView(levelChip);
-        Icon refresh = new Icon(this, Icon.REFRESH).set(Theme.TEXT, false);
-        refresh.setContentDescription("Actualiser");
-        refresh.setOnClickListener(new View.OnClickListener() {
+        Icon avatar = new Icon(this, Icon.USER).set(Theme.TEXT, false);
+        avatar.setContentDescription("Mon profil");
+        avatar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        avatar.setBackground(Theme.stroke(0x00000000, dp(24), Theme.TEXT, dp(2)));
+        avatar.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                v.animate().rotationBy(360).setDuration(reduceMotion ? 0 : 500).start();
-                load();
+                showTab(2);
             }
         });
-        top.addView(refresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(44), dp(44));
+        al.leftMargin = dp(8);
+        top.addView(avatar, al);
         shell.addView(top);
 
         content = new FrameLayout(this);
         shell.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        ticker = new Ticker(this);
-        shell.addView(ticker);
-
-        // Navigation du bas
+        // Navigation : 3 onglets seulement
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(Theme.NIGHT_2);
-        String[] names = {"À la une", "Boutique", "Vidéos", "Astuces", "Profil"};
-        int[] icons = {Icon.NEWS, Icon.SHOP, Icon.PLAY, Icon.TIP, Icon.USER};
-        for (int i = 0; i < 5; i++) {
+        GradientDrawable navBg = new GradientDrawable();
+        navBg.setColor(0xF2170842);
+        nav.setBackground(navBg);
+        String[] names = {"Accueil", "Boutique", "Profil"};
+        int[] icons = {Icon.HOME, Icon.SHOP, Icon.USER};
+        for (int i = 0; i < 3; i++) {
             final int idx = i;
             LinearLayout t = new LinearLayout(this);
             t.setOrientation(LinearLayout.VERTICAL);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(8), 0, dp(8));
+            t.setPadding(0, dp(8), 0, 0);
             t.setContentDescription(names[i]);
             Icon ic = new Icon(this, icons[i]);
             t.addView(ic, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            TextView l = Theme.bold(this, names[i], 12, Theme.TEXT_2);
-            l.setPadding(0, dp(3), 0, 0);
+            TextView l = Theme.bold(this, names[i], 13, Theme.TEXT_2);
+            l.setPadding(0, dp(2), 0, dp(4));
             t.addView(l);
+            View bar = new View(this);
+            bar.setBackground(Theme.box(Theme.YELLOW, dp(2)));
+            t.addView(bar, new LinearLayout.LayoutParams(dp(48), dp(3)));
             t.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     showTab(idx);
                 }
             });
-            tabViews[i] = t;
             tabIcons[i] = ic;
             tabLabels[i] = l;
-            nav.addView(t, new LinearLayout.LayoutParams(0, dp(64), 1f));
+            tabBars[i] = bar;
+            nav.addView(t, new LinearLayout.LayoutParams(0, dp(68), 1f));
         }
         shell.addView(nav);
         root.addView(shell);
@@ -360,20 +397,13 @@ public class MainActivity extends Activity implements Rows.Host {
 
     private void showTab(int i) {
         tab = i;
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < 3; k++) {
             boolean on = k == i;
             tabIcons[k].set(on ? Theme.YELLOW : Theme.TEXT_2, on);
             tabLabels[k].setTextColor(on ? Theme.YELLOW : Theme.TEXT_2);
+            tabBars[k].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
         }
-        content.removeAllViews();
-        countdowns.clear();
-        switch (i) {
-            case 0: content.addView(feedList()); break;
-            case 1: content.addView(shopList()); break;
-            case 2: content.addView(videoList()); break;
-            case 3: content.addView(tipsList()); break;
-            default: content.addView(profile()); break;
-        }
+        buildTab();
         if (!reduceMotion) {
             content.setAlpha(0f);
             content.setTranslationY(dp(8));
@@ -381,20 +411,24 @@ public class MainActivity extends Activity implements Rows.Host {
         }
     }
 
-    private void rerender() {
-        if (content != null) {
-            int keep = tab;
-            content.removeAllViews();
-            countdowns.clear();
-            switch (keep) {
-                case 0: content.addView(feedList()); break;
-                case 1: content.addView(shopList()); break;
-                case 2: content.addView(videoList()); break;
-                case 3: content.addView(tipsList()); break;
-                default: content.addView(profile()); break;
-            }
+    private void buildTab() {
+        content.removeAllViews();
+        countdowns.clear();
+        shopRows = null;
+        switch (tab) {
+            case 0: content.addView(home()); break;
+            case 1: content.addView(shopList()); break;
+            default: content.addView(profile()); break;
         }
-        updateTicker();
+    }
+
+    private void rerender() {
+        if (content == null) return;
+        if (tab == 1 && shopRows != null) {
+            fillShopRows();
+            return;
+        }
+        buildTab();
     }
 
     // ================================================================= chargement
@@ -407,18 +441,15 @@ public class MainActivity extends Activity implements Rows.Host {
             public void run() {
                 final List<Data.Item> e = safe(new Src() { public List<Data.Item> get() throws Exception { return Data.epicNews(MainActivity.this, null); } });
                 final List<Data.Item> a = safe(new Src() { public List<Data.Item> get() throws Exception { return Data.articles(MainActivity.this, "fortnite", "gn"); } });
-                final Data.Status st = Data.status(MainActivity.this);
+                final List<Data.Item> u = safe(new Src() { public List<Data.Item> get() throws Exception { return Data.articles(MainActivity.this, "fortnite mise à jour OR saison OR chapitre", "gn_maj"); } });
                 postData(new Runnable() {
                     @Override
                     public void run() {
                         if (e != null) epic = e;
-                        if (a != null) articles = a;
-                        status = st;
-                        failed = e == null && a == null;
+                        if (a != null || u != null) articles = merge(a, u);
+                        failed = e == null && a == null && u == null;
                     }
                 });
-                final List<Data.Item> v = safe(new Src() { public List<Data.Item> get() throws Exception { return Data.videos(MainActivity.this); } });
-                final List<Data.Item> g = safe(new Src() { public List<Data.Item> get() throws Exception { return Data.articles(MainActivity.this, "fortnite astuces OR guide OR quêtes", "gn_tips"); } });
                 Data.Shop s = null;
                 try {
                     s = Data.shop(MainActivity.this);
@@ -429,8 +460,6 @@ public class MainActivity extends Activity implements Rows.Host {
                 postData(new Runnable() {
                     @Override
                     public void run() {
-                        if (v != null) videos = v;
-                        if (g != null) guides = g;
                         if (fs != null) shop = fs;
                         if (n != null) cosmetics = n;
                         loading = false;
@@ -440,6 +469,17 @@ public class MainActivity extends Activity implements Rows.Host {
                 });
             }
         });
+    }
+
+    private static List<Data.Item> merge(List<Data.Item> a, List<Data.Item> b) {
+        List<Data.Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (List<Data.Item> l : new List[]{a, b}) {
+            if (l == null) continue;
+            for (Data.Item it : l) if (seen.add(it.title.toLowerCase(Locale.ROOT))) out.add(it);
+        }
+        java.util.Collections.sort(out, Data.BY_TIME);
+        return out;
     }
 
     private interface Src {
@@ -460,34 +500,14 @@ public class MainActivity extends Activity implements Rows.Host {
             public void run() {
                 apply.run();
                 if (content != null && !detailOpen) rerender();
-                else updateTicker();
             }
         });
-    }
-
-    private void updateTicker() {
-        if (ticker == null) return;
-        List<String> t = new ArrayList<>();
-        t.add(status.label);
-        t.add("Nouvelle boutique dans " + countdownShort());
-        if (!epic.isEmpty()) t.add(epic.get(0).title);
-        for (int i = 0; i < Math.min(3, articles.size()); i++) t.add(articles.get(i).title);
-        if (!status.incident.isEmpty()) t.add(1, "Incident : " + status.incident);
-        if (!videos.isEmpty()) t.add("Nouvelle vidéo : " + videos.get(0).title);
-        ticker.setItems(t);
     }
 
     private static String countdown() {
         long s = Data.msToShopReset() / 1000;
         return String.format(Locale.FRANCE, "%02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
     }
-
-    private static String countdownShort() {
-        long s = Data.msToShopReset() / 1000;
-        return String.format(Locale.FRANCE, "%d h %02d", s / 3600, (s / 60) % 60);
-    }
-
-    // ================================================================= À LA UNE
 
     private ListView list() {
         ListView l = new ListView(this);
@@ -499,140 +519,324 @@ public class MainActivity extends Activity implements Rows.Host {
         return l;
     }
 
-    private View feedList() {
+    // ================================================================= ACCUEIL
+
+    private View home() {
         ListView l = list();
+        l.addHeaderView(homeHeader(), null, false);
         Rows rows = new Rows(this, this);
-        l.addHeaderView(feedHeader(), null, false);
         List<Rows.Row> r = new ArrayList<>();
-        List<Data.Item> fil = new ArrayList<>(articles);
-        for (int i = 1; i < epic.size(); i++) fil.add(epic.get(i));
-        for (int i = 0; i < Math.min(3, videos.size()); i++) fil.add(videos.get(i));
-        java.util.Collections.sort(fil, Data.BY_TIME);
-        r.add(Rows.Row.section("Le fil"));
-        if (fil.isEmpty()) {
-            r.add(loadedOnce || failed ? Rows.Row.info(failed ? "Impossible de charger les news. Vérifie ta connexion." : "Rien de neuf pour l'instant.", true)
-                    : Rows.Row.info("Chargement du direct…", false));
+        r.add(Rows.Row.section("Dernières infos"));
+        if (articles.isEmpty()) {
+            r.add(loadedOnce || failed ? Rows.Row.info(failed ? "Impossible de charger les infos. Vérifie ta connexion." : "Rien de neuf pour l'instant.", true)
+                    : Rows.Row.info("Chargement…", false));
         }
-        for (int i = 0; i < Math.min(60, fil.size()); i++) r.add(Rows.Row.item(Rows.FEED, fil.get(i)));
+        for (int i = 0; i < Math.min(30, articles.size()); i++) r.add(Rows.Row.item(Rows.FEED, articles.get(i)));
         rows.set(r);
         l.setAdapter(rows);
         return l;
     }
 
-    private View feedHeader() {
+    private View homeHeader() {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         int w = getResources().getDisplayMetrics().widthPixels;
 
-        // Manchette
-        if (!epic.isEmpty()) {
-            final Data.Item h = epic.get(0);
-            FrameLayout hero = new FrameLayout(this);
-            ImageView img = new ImageView(this);
-            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            img.setBackgroundColor(Theme.PANEL);
-            hero.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, w * 9 / 16));
-            Img.load(img, h.image, w);
-            View shade = new View(this);
-            shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x0014072E, 0x9914072E, 0xFF14072E}));
-            hero.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, w * 9 / 16));
-            LinearLayout cap = new LinearLayout(this);
-            cap.setOrientation(LinearLayout.VERTICAL);
-            cap.setPadding(dp(16), 0, dp(16), dp(4));
-            TextView t1 = Theme.tag(this, "OFFICIEL  " + Theme.ago(h.time).toUpperCase(Locale.FRANCE), Theme.SKY, Theme.ON_YELLOW);
-            cap.addView(t1, Theme.wrap());
-            TextView ht = Theme.lines(Theme.headline(this, h.title, 32, Theme.TEXT), 3);
-            ht.setPadding(0, dp(8), 0, 0);
-            cap.addView(ht);
-            FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            hero.addView(cap, cl);
-            hero.setContentDescription("À la une : " + h.title);
-            hero.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    open(h);
-                }
-            });
-            col.addView(hero);
-            TextView body = Theme.lines(Theme.text(this, h.body, 15, Theme.TEXT_2), 3);
-            body.setPadding(dp(16), dp(8), dp(16), 0);
-            col.addView(body);
-        } else {
-            TextView t = Theme.headline(this, loadedOnce ? "Pas de news officielle" : "Chargement…", 28, Theme.TEXT_2);
-            t.setPadding(dp(16), dp(24), dp(16), dp(8));
+        // Recherche de skins
+        LinearLayout search = new LinearLayout(this);
+        search.setGravity(Gravity.CENTER_VERTICAL);
+        search.setPadding(dp(14), 0, dp(14), 0);
+        search.setBackground(Theme.stroke(0x388C64FF, dp(14), 0x40BEA0FF, dp(1)));
+        search.addView(new Icon(this, Icon.SEARCH).set(Theme.TEXT, false), new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView hint = Theme.text(this, "Rechercher un skin…", 16, Theme.TEXT_2);
+        hint.setPadding(dp(10), 0, 0, 0);
+        search.addView(hint);
+        search.setContentDescription("Rechercher un skin");
+        search.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                focusSearch = true;
+                showTab(1);
+            }
+        });
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        sl.setMargins(dp(14), dp(4), dp(14), dp(14));
+        col.addView(search, sl);
+
+        // Carrousel des news officielles (vraies images)
+        if (epic.isEmpty()) {
+            TextView t = Theme.headline(this, loadedOnce ? "Pas de news officielle" : "Chargement des news…", 24, Theme.TEXT_2);
+            t.setPadding(dp(16), dp(30), dp(16), dp(30));
             col.addView(t);
+        } else {
+            col.addView(carousel(w));
         }
 
-        // Le « score » : boutique + serveurs
-        LinearLayout score = new LinearLayout(this);
-        score.setOrientation(LinearLayout.HORIZONTAL);
-        score.setPadding(dp(16), dp(16), dp(16), 0);
-        LinearLayout a = scoreBox("Boutique", countdown(), Theme.YELLOW);
-        countdowns.add((TextView) a.getChildAt(1));
-        a.setContentDescription("Temps avant la nouvelle boutique");
-        a.setOnClickListener(new View.OnClickListener() {
+        // Bandeau boutique du jour
+        col.addView(shopBanner(), Theme.full(this, 16, 0));
+
+        // Astuce du jour
+        col.addView(tipCard(), Theme.full(this, 12, 0));
+        return col;
+    }
+
+    private View carousel(int screenW) {
+        final int cardW = screenW - dp(28);
+        final int gap = dp(10);
+        final int cardH = cardW * 9 / 16 + dp(30);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        final HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setPadding(dp(14), 0, dp(14), 0);
+        final int n = Math.min(6, epic.size());
+        for (int i = 0; i < n; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
+            if (i > 0) lp.leftMargin = gap;
+            strip.addView(newsCard(epic.get(i), cardW, cardH), lp);
+        }
+        hs.addView(strip);
+        wrap.addView(hs);
+
+        final LinearLayout dots = new LinearLayout(this);
+        dots.setGravity(Gravity.CENTER);
+        dots.setPadding(0, dp(10), 0, 0);
+        for (int i = 0; i < n; i++) {
+            View d = new View(this);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(i == 0 ? 24 : 8), dp(8));
+            dl.setMargins(dp(3), 0, dp(3), 0);
+            d.setBackground(Theme.box(i == 0 ? Theme.YELLOW : 0xFF6F5AA8, dp(4)));
+            dots.addView(d, dl);
+        }
+        if (n > 1) wrap.addView(dots);
+
+        hs.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                    hs.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            int page = Math.round(hs.getScrollX() / (float) (cardW + gap));
+                            page = Math.max(0, Math.min(n - 1, page));
+                            hs.smoothScrollTo(page * (cardW + gap), 0);
+                            for (int k = 0; k < dots.getChildCount(); k++) {
+                                View d = dots.getChildAt(k);
+                                LinearLayout.LayoutParams dl = (LinearLayout.LayoutParams) d.getLayoutParams();
+                                dl.width = dp(k == page ? 24 : 8);
+                                d.setLayoutParams(dl);
+                                d.setBackground(Theme.box(k == page ? Theme.YELLOW : 0xFF6F5AA8, dp(4)));
+                            }
+                        }
+                    });
+                }
+                return false;
+            }
+        });
+        return wrap;
+    }
+
+    private View newsCard(final Data.Item it, int w, int h) {
+        FrameLayout card = new FrameLayout(this);
+        GradientDrawable border = Theme.box(Theme.PANEL, dp(20));
+        border.setStroke(dp(2), Theme.GLOW);
+        card.setBackground(border);
+        card.setClipToOutline(true);
+        card.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+        FrameLayout inner = new FrameLayout(this);
+        inner.setBackground(Theme.box(Theme.PANEL, dp(18)));
+        inner.setClipToOutline(true);
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        inner.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Img.load(img, it.image, w);
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x0014063A, 0x0014063A, 0xE614063A}));
+        inner.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        String label = it.tab.isEmpty() ? "Actualités" : it.tab;
+        TextView tag = Theme.headline(this, label, 15, Theme.ON_YELLOW);
+        tag.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tag.setBackground(Theme.box(Theme.YELLOW, dp(8)));
+        tag.setRotation(-3f);
+        Theme.oneLine(tag);
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        tl.setMargins(dp(12), dp(12), dp(60), 0);
+        inner.addView(tag, tl);
+
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.BOTTOM);
+        bottom.setPadding(dp(14), 0, dp(12), dp(12));
+        TextView title = Theme.lines(Theme.headline(this, it.title, 26, Theme.TEXT), 2);
+        title.setShadowLayer(dp(2), 0, dp(2), 0x9914063A);
+        bottom.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView read = Theme.headline(this, "Lire", 15, Theme.ON_YELLOW);
+        read.setPadding(dp(14), dp(8), dp(14), dp(8));
+        read.setBackground(Theme.box(Theme.YELLOW, dp(12)));
+        LinearLayout.LayoutParams rl = Theme.wrap();
+        rl.leftMargin = dp(8);
+        bottom.addView(read, rl);
+        inner.addView(bottom, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        card.addView(inner);
+        card.setContentDescription("News officielle : " + it.title);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open(it);
+            }
+        });
+        return card;
+    }
+
+    private View shopBanner() {
+        FrameLayout b = new FrameLayout(this);
+        GradientDrawable bgd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Theme.PANEL, 0xFF5B1FC7});
+        bgd.setCornerRadius(dp(18));
+        bgd.setStroke(dp(2), Theme.GLOW);
+        b.setBackground(bgd);
+        b.setClipToOutline(true);
+        b.setMinimumHeight(dp(96));
+
+        ImageView m = new ImageView(this);
+        m.setImageResource(R.drawable.mascot);
+        m.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        m.setContentDescription(null);
+        b.addView(m, new FrameLayout.LayoutParams(dp(96), dp(96), Gravity.START | Gravity.BOTTOM));
+        View fade = new View(this);
+        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x002A0E70, 0x002A0E70, 0xFF2A0E70}));
+        b.addView(fade, new FrameLayout.LayoutParams(dp(98), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(104), dp(12), dp(12), dp(12));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        TextView live = Theme.headline(this, "En direct", 13, Theme.ON_YELLOW);
+        live.setPadding(dp(8), dp(2), dp(8), dp(2));
+        live.setBackground(Theme.box(Theme.YELLOW, dp(6)));
+        txt.addView(live, Theme.wrap());
+        TextView t = Theme.headline(this, "La boutique du jour", 20, Theme.TEXT);
+        t.setPadding(0, dp(4), 0, 0);
+        txt.addView(Theme.oneLine(t));
+        LinearLayout cdRow = new LinearLayout(this);
+        cdRow.addView(Theme.bold(this, "Change dans ", 13, Theme.TEXT_2));
+        TextView cd = Theme.bold(this, countdown(), 13, Theme.YELLOW);
+        cd.setFontFeatureSettings("tnum");
+        countdowns.add(cd);
+        cdRow.addView(cd);
+        txt.addView(cdRow);
+        row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView go = Theme.headline(this, "Voir", 15, Theme.ON_YELLOW);
+        go.setPadding(dp(14), dp(8), dp(14), dp(8));
+        go.setBackground(Theme.box(Theme.YELLOW, dp(12)));
+        row.addView(go);
+        b.addView(row);
+        b.setContentDescription("La boutique du jour");
+        b.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showTab(1);
             }
         });
-        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        la.rightMargin = dp(8);
-        score.addView(a, la);
-        int sc = status.level == 0 ? Theme.OK_GREEN : status.level < 0 ? Theme.TEXT_2 : Theme.LIVE_RED;
-        String sl = status.level == 0 ? "En ligne" : status.level == 1 ? "Perturbés" : status.level == 2 ? "En panne" : status.level == 3 ? "Maintenance" : "Inconnu";
-        LinearLayout s = scoreBox("Serveurs", sl, sc);
-        s.setContentDescription("Serveurs : " + sl);
-        score.addView(s, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        col.addView(score);
-        return col;
+        FrameLayout pad = new FrameLayout(this);
+        pad.setPadding(dp(14), 0, dp(14), 0);
+        pad.addView(b);
+        return pad;
     }
 
-    private LinearLayout scoreBox(String label, String value, int color) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.VERTICAL);
-        b.setPadding(dp(14), dp(10), dp(14), dp(12));
-        b.setBackground(Theme.stroke(Theme.NIGHT_2, dp(10), color, dp(2)));
-        b.addView(Theme.bold(this, label, 13, Theme.TEXT_2));
-        TextView v = Theme.headline(this, value, 26, color);
-        v.setFontFeatureSettings("tnum");
-        b.addView(v);
-        return b;
+    private View tipCard() {
+        List<Data.Item> tips = Data.tips();
+        final Data.Item tip = tips.get((int) ((System.currentTimeMillis() / 86400000L) % tips.size()));
+        LinearLayout c = new LinearLayout(this);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bgd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFD9480F, 0xFFFF8A1F});
+        bgd.setCornerRadius(dp(18));
+        bgd.setStroke(dp(2), 0x55FFFFFF);
+        c.setBackground(bgd);
+        c.setClipToOutline(true);
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setPadding(dp(14), dp(12), dp(4), dp(12));
+        txt.addView(Theme.headline(this, "Astuce du jour", 15, Theme.ON_YELLOW));
+        TextView t = Theme.lines(Theme.headline(this, tip.title, 19, Theme.TEXT), 2);
+        t.setPadding(0, dp(2), 0, 0);
+        txt.addView(t);
+        c.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView img = new ImageView(this);
+        img.setImageResource(R.drawable.tip);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        c.addView(img, new LinearLayout.LayoutParams(dp(120), dp(88)));
+        c.setContentDescription("Astuce du jour : " + tip.title);
+        c.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open(tip);
+            }
+        });
+        FrameLayout pad = new FrameLayout(this);
+        pad.setPadding(dp(14), 0, dp(14), 0);
+        pad.addView(c);
+        return pad;
     }
 
-    // ================================================================= BOUTIQUE
+    // ================================================================= BOUTIQUE (+ recherche de skins)
 
     private View shopList() {
         ListView l = list();
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(dp(16), dp(16), dp(16), dp(4));
+        head.setPadding(dp(14), dp(6), dp(14), dp(4));
         LinearLayout line = new LinearLayout(this);
         line.setGravity(Gravity.BOTTOM);
-        line.addView(Theme.headline(this, "Boutique du jour", 30, Theme.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        line.addView(Theme.headline(this, "Boutique", 30, Theme.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout cd = new LinearLayout(this);
         cd.setOrientation(LinearLayout.VERTICAL);
         cd.setGravity(Gravity.END);
         cd.addView(Theme.text(this, "Change dans", 12, Theme.TEXT_2));
-        TextView t = Theme.headline(this, countdown(), 24, Theme.YELLOW);
+        TextView t = Theme.headline(this, countdown(), 22, Theme.YELLOW);
         t.setFontFeatureSettings("tnum");
         countdowns.add(t);
         cd.addView(t);
         line.addView(cd);
         head.addView(line);
 
-        // Bascule Boutique / Nouveautés
+        // Champ de recherche
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(14), 0, dp(8), 0);
+        box.setBackground(Theme.stroke(0x388C64FF, dp(14), 0x40BEA0FF, dp(1)));
+        box.addView(new Icon(this, Icon.SEARCH).set(Theme.TEXT, false), new LinearLayout.LayoutParams(dp(22), dp(22)));
+        final EditText field = new EditText(this);
+        field.setHint("Rechercher un skin…");
+        field.setHintTextColor(Theme.TEXT_2);
+        field.setTextColor(Theme.TEXT);
+        field.setTextSize(16);
+        field.setSingleLine(true);
+        field.setBackground(null);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        field.setText(query);
+        field.setSelection(query.length());
+        box.addView(field, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(box, Theme.full(this, 12, 4));
+        box.getLayoutParams().height = dp(48);
+
+        // Bascule En vente / Nouveautés
         LinearLayout seg = new LinearLayout(this);
-        seg.setBackground(Theme.box(Theme.NIGHT_2, dp(10)));
+        seg.setBackground(Theme.box(0x66170842, dp(12)));
         seg.setPadding(dp(4), dp(4), dp(4), dp(4));
-        String[] labels = {"En vente (" + shop.items.size() + ")", "Nouveautés (" + cosmetics.size() + ")"};
+        String[] labels = {"En vente", "Nouveautés"};
         for (int i = 0; i < 2; i++) {
             final boolean isNew = i == 1;
             boolean on = shopShowsNew == isNew;
             TextView b = Theme.headline(this, labels[i], 16, on ? Theme.ON_YELLOW : Theme.TEXT_2);
             b.setGravity(Gravity.CENTER);
-            b.setMinHeight(dp(44));
-            b.setBackground(on ? Theme.box(Theme.YELLOW, dp(8)) : null);
+            b.setMinHeight(dp(42));
+            b.setBackground(on ? Theme.box(Theme.YELLOW, dp(9)) : null);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -642,77 +846,137 @@ public class MainActivity extends Activity implements Rows.Host {
             });
             seg.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        head.addView(seg, Theme.full(this, 14, 4));
+        head.addView(seg, Theme.full(this, 10, 4));
+        final View segView = seg;
+        segView.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
         l.addHeaderView(head, null, false);
 
-        Rows rows = new Rows(this, this);
-        List<Rows.Row> r = new ArrayList<>();
-        List<Data.Item> src = shopShowsNew ? cosmetics : shop.items;
-        if (src.isEmpty()) {
-            r.add(loadedOnce ? Rows.Row.info(shopShowsNew ? "Aucune nouveauté détectée pour l'instant." : "La boutique ne répond pas. Réessaie.", !shopShowsNew)
-                    : Rows.Row.info("Chargement de la boutique…", false));
+        shopRows = new Rows(this, this);
+        l.setAdapter(shopRows);
+        fillShopRows();
+
+        field.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+                query = e.toString().trim();
+                segView.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
+                searchSkins();
+                fillShopRows();
+            }
+        });
+        if (focusSearch) {
+            focusSearch = false;
+            field.requestFocus();
+            field.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    InputMethodManager imm = getSystemService(InputMethodManager.class);
+                    if (imm != null) imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+                }
+            }, 250);
         }
-        String section = null;
-        for (int i = 0; i < src.size(); ) {
-            Data.Item a = src.get(i);
-            if (!shopShowsNew && !a.section.equals(section) && !a.section.isEmpty()) {
-                section = a.section;
-                r.add(Rows.Row.section(section));
+        return l;
+    }
+
+    private void searchSkins() {
+        final int token = ++searchToken;
+        if (query.length() < 2) {
+            searchResults.clear();
+            searching = false;
+            return;
+        }
+        searching = true;
+        final String q = query;
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (token != searchToken) return;
+                bg(new Runnable() {
+                    @Override
+                    public void run() {
+                        List<Data.Item> res;
+                        try {
+                            res = Data.searchCosmetics(q);
+                        } catch (Exception e) {
+                            res = null;
+                        }
+                        final List<Data.Item> fr = res;
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (token != searchToken) return;
+                                searching = false;
+                                searchResults = fr != null ? fr : new ArrayList<Data.Item>();
+                                if (shopRows != null) fillShopRows();
+                            }
+                        });
+                    }
+                });
             }
+        }, 450);
+    }
+
+    private void fillShopRows() {
+        if (shopRows == null) return;
+        List<Rows.Row> r = new ArrayList<>();
+        if (!query.isEmpty()) {
+            String q = query.toLowerCase(Locale.FRANCE);
+            List<Data.Item> inShop = new ArrayList<>();
+            for (Data.Item it : shop.items) if (it.title.toLowerCase(Locale.FRANCE).contains(q)) inShop.add(it);
+            if (!inShop.isEmpty()) {
+                r.add(Rows.Row.section("En vente aujourd'hui"));
+                addPairs(r, inShop);
+            }
+            r.add(Rows.Row.section("Tous les skins"));
+            if (query.length() < 2) r.add(Rows.Row.info("Tape au moins 2 lettres.", false));
+            else if (searching) r.add(Rows.Row.info("Recherche…", false));
+            else if (searchResults.isEmpty()) r.add(Rows.Row.info("Aucun skin trouvé pour « " + query + " ».", false));
+            else addPairs(r, searchResults);
+        } else {
+            List<Data.Item> src = shopShowsNew ? cosmetics : shop.items;
+            if (src.isEmpty()) {
+                r.add(loadedOnce ? Rows.Row.info(shopShowsNew ? "Aucune nouveauté pour l'instant." : "La boutique ne répond pas.", !shopShowsNew)
+                        : Rows.Row.info("Chargement de la boutique…", false));
+            }
+            if (shopShowsNew) {
+                addPairs(r, src);
+            } else {
+                String section = null;
+                for (int i = 0; i < src.size(); ) {
+                    Data.Item a = src.get(i);
+                    if (!a.section.isEmpty() && !a.section.equals(section)) {
+                        section = a.section;
+                        r.add(Rows.Row.section(section));
+                    }
+                    Rows.Row row = new Rows.Row(Rows.SHOP_PAIR);
+                    row.a = a;
+                    i++;
+                    if (i < src.size() && src.get(i).section.equals(a.section)) {
+                        row.b = src.get(i);
+                        i++;
+                    }
+                    r.add(row);
+                }
+            }
+        }
+        shopRows.set(r);
+    }
+
+    private static void addPairs(List<Rows.Row> r, List<Data.Item> items) {
+        for (int i = 0; i < items.size(); i += 2) {
             Rows.Row row = new Rows.Row(Rows.SHOP_PAIR);
-            row.a = a;
-            i++;
-            if (i < src.size() && (shopShowsNew || src.get(i).section.equals(a.section))) {
-                row.b = src.get(i);
-                i++;
-            }
+            row.a = items.get(i);
+            if (i + 1 < items.size()) row.b = items.get(i + 1);
             r.add(row);
         }
-        rows.set(r);
-        l.setAdapter(rows);
-        return l;
-    }
-
-    // ================================================================= VIDÉOS
-
-    private View videoList() {
-        ListView l = list();
-        TextView h = Theme.headline(this, "Vidéos", 30, Theme.TEXT);
-        h.setPadding(dp(16), dp(16), dp(16), dp(2));
-        l.addHeaderView(h, null, false);
-        TextView sub = Theme.text(this, "Bandes-annonces et vidéos officielles, les plus récentes en premier.", 14, Theme.TEXT_2);
-        sub.setPadding(dp(16), 0, dp(16), dp(6));
-        l.addHeaderView(sub, null, false);
-        Rows rows = new Rows(this, this);
-        List<Rows.Row> r = new ArrayList<>();
-        if (videos.isEmpty()) r.add(loadedOnce ? Rows.Row.info("Les vidéos ne répondent pas pour l'instant.", true) : Rows.Row.info("Chargement des vidéos…", false));
-        for (Data.Item v : videos) r.add(Rows.Row.item(Rows.VIDEO, v));
-        rows.set(r);
-        l.setAdapter(rows);
-        return l;
-    }
-
-    // ================================================================= ASTUCES
-
-    private View tipsList() {
-        ListView l = list();
-        TextView h = Theme.headline(this, "Astuces", 30, Theme.TEXT);
-        h.setPadding(dp(16), dp(16), dp(16), dp(2));
-        l.addHeaderView(h, null, false);
-        TextView sub = Theme.text(this, "Des conseils pour gagner plus de parties, puis les derniers guides publiés.", 14, Theme.TEXT_2);
-        sub.setPadding(dp(16), 0, dp(16), dp(6));
-        l.addHeaderView(sub, null, false);
-        Rows rows = new Rows(this, this);
-        List<Rows.Row> r = new ArrayList<>();
-        List<Data.Item> tips = Data.tips();
-        int start = (int) ((System.currentTimeMillis() / 86400000L) % tips.size());
-        for (int i = 0; i < tips.size(); i++) r.add(Rows.Row.item(Rows.TIP, tips.get((start + i) % tips.size())));
-        r.add(Rows.Row.section("Guides et quêtes"));
-        if (guides.isEmpty()) r.add(loadedOnce ? Rows.Row.info("Aucun guide récent trouvé.", true) : Rows.Row.info("Chargement des guides…", false));
-        for (int i = 0; i < Math.min(40, guides.size()); i++) r.add(Rows.Row.item(Rows.FEED, guides.get(i)));
-        rows.set(r);
-        l.setAdapter(rows);
-        return l;
     }
 
     // ================================================================= PROFIL
@@ -748,7 +1012,7 @@ public class MainActivity extends Activity implements Rows.Host {
         col.addView(card);
 
         col.addView(section("Gagner de l'XP"));
-        col.addView(Theme.text(this, "Connexion du jour : 20 XP\nLire une news ou un article : 10 XP\nRegarder une vidéo : 10 XP\nAjouter un favori : 5 XP\nMaximum 600 XP par jour.", 15, Theme.TEXT_2));
+        col.addView(Theme.text(this, "Connexion du jour : 20 XP\nLire une news ou un article : 10 XP\nAjouter un favori : 5 XP\nMaximum 600 XP par jour.", 15, Theme.TEXT_2));
 
         col.addView(section("Mes favoris"));
         JSONArray fav = acc.favorites();
@@ -800,7 +1064,7 @@ public class MainActivity extends Activity implements Rows.Host {
             });
             col.addView(up, Theme.full(this, 0, 16));
         }
-        col.addView(Theme.text(this, "NewsFnt " + BuildConfig.VERSION_NAME + ". Appli de fan, non affiliée à Epic Games. Fortnite est une marque d'Epic Games. Sources : fortnite-api.com, Google Actualités, YouTube, statut Epic Games.", 12, Theme.TEXT_2));
+        col.addView(Theme.text(this, "NewsFnt " + BuildConfig.VERSION_NAME + ". Appli de fan, non affiliée à Epic Games. Fortnite est une marque d'Epic Games. Sources : fortnite-api.com (images et news officielles), Google Actualités.", 12, Theme.TEXT_2));
         return sv;
     }
 
